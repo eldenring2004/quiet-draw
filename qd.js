@@ -12,8 +12,6 @@
 
   function style() {
     if (styled) return; styled = true;
-    var l = document.createElement('link'); l.rel = 'stylesheet';
-    l.href = 'https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500&display=swap'; document.head.appendChild(l);
     var s = document.createElement('style');
     s.textContent = [
       '.qd{font-family:' + SANS + ';color:' + C.ink + ';display:flex;flex-direction:column;gap:14px}',
@@ -108,13 +106,13 @@
     return { c: c, body: body, foot: function (t) { if (t) el('p', 'qd-ft', t, c); } };
   }
   function base(extra) {
-    var b = { layout: { attributionLogo: false, background: { color: 'transparent' }, textColor: C.m1, fontSize: 11, fontFamily: SANS },
+    var b = { layout: { attributionLogo: true, background: { color: 'transparent' }, textColor: C.m1, fontSize: 11, fontFamily: SANS },
       grid: { vertLines: { visible: false }, horzLines: { color: C.grid } }, rightPriceScale: { borderVisible: false },
       timeScale: { borderVisible: false }, crosshair: { mode: 0 }, handleScroll: false, handleScale: false, autoSize: true };
     for (var k in extra) b[k] = extra[k];
     return b;
   }
-  var CREDIT = 'Charts by TradingView Lightweight Charts';
+  var CREDIT = 'TradingView Lightweight Charts™ · Copyright (с) 2023 TradingView, Inc. https://www.tradingview.com/';
 
   /* ---------- chart types ---------- */
   var R = {};
@@ -158,7 +156,12 @@
     s.series.forEach(function (sr, j) {
       var col = sr.c || PAL[j % PAL.length];
       var ls = ch.addLineSeries({ color: col, lineWidth: sr.w || (j === 0 ? 3 : 2), priceLineVisible: false, lastValueVisible: true, priceFormat: fmt });
-      ls.setData(sr.v.map(function (v, i) { return { time: times[i], value: usePct ? +((v / sr.base - 1) * 100).toFixed(2) : v }; }).filter(function (p) { return p.time != null && p.value != null && !isNaN(p.value); }));
+      if (usePct && !(Number.isFinite(sr.base) && sr.base > 0)) throw new Error('Expected a positive base for ' + sr.n);
+      ls.setData(times.map(function (time, i) {
+        var v = sr.v[i];
+        if (!Number.isFinite(v)) return { time: time };
+        return { time: time, value: usePct ? +((v / sr.base - 1) * 100).toFixed(2) : v };
+      }));
       made[sr.n] = ls;
       var sp = el('span', null, null, key), ii = el('i', null, null, sp); ii.style.background = col; sp.appendChild(document.createTextNode(sr.n));
       if (j === 0 && s.ref) ls.createPriceLine({ price: usePct ? 0 : sr.base, color: C.m2, lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: s.ref });
@@ -174,7 +177,7 @@
   R.moves = function (k, s) {
     var rows = s.rows, H = rows.length * 22 + 26 + (s.notes ? s.notes.length * 16 + 10 : 0), sv = svg(k.body, 350, H, s.title);
     var mx = s.band || 0; rows.forEach(function (r) { mx = Math.max(mx, Math.abs(r[1]), r[2] != null ? Math.abs(r[2]) : 0); });
-    var cx = 190, sc = 112 / mx, X = function (v) { return cx + v * sc; }, top = 22;
+    var cx = 190, sc = 112 / (mx || 1), X = function (v) { return cx + v * sc; }, top = 22;
     if (s.band) {
       E(sv, 'rect', { x: X(-s.band), y: top - 6, width: X(s.band) - X(-s.band), height: rows.length * 22 + 4, fill: C.sun, opacity: 0.18 });
       T(sv, X(-s.band) + 3, top - 9, pct(-s.band), { s: 10, c: C.gold }); T(sv, X(s.band) - 3, top - 9, pct(s.band), { s: 10, c: C.gold, a: 'end' });
@@ -223,7 +226,7 @@
   R.scatter = function (k, s) {
     var sv = svg(k.body, 350, s.H || 300, s.title), x0 = 40, x1 = 340, y0 = (s.H || 300) - 30, y1 = 12;
     var vals = []; s.pts.forEach(function (p) { vals.push(p[1], p[2]); });
-    var lo = s.lo != null ? s.lo : Math.min.apply(null, vals), hi = s.hi != null ? s.hi : Math.max.apply(null, vals), pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
+    var lo = s.lo != null ? s.lo : Math.min.apply(null, vals), hi = s.hi != null ? s.hi : Math.max.apply(null, vals), pad = (hi - lo) * 0.08 || 1; lo -= pad; hi += pad;
     var ticks = nice(lo, hi, 4); lo = Math.min(lo, ticks[0]); hi = Math.max(hi, ticks[ticks.length - 1]);
     var X = function (v) { return x0 + (v - lo) / (hi - lo) * (x1 - x0); }, Y = function (v) { return y0 - (v - lo) / (hi - lo) * (y0 - y1); };
     ticks.forEach(function (v) { E(sv, 'line', { x1: x0, x2: x1, y1: Y(v), y2: Y(v), stroke: C.grid }); T(sv, x0 - 6, Y(v) + 4, String(v), { s: 10, a: 'end' }); T(sv, X(v), y0 + 16, String(v), { s: 10, a: 'middle' }); });
@@ -250,6 +253,7 @@
     var H = s.H || 250, sv = svg(k.body, 350, H, s.title), a0 = 34, a1 = 300, b0 = H - 28, b1 = 10;
     var xs = [], ys = []; s.series.forEach(function (sr) { sr.pts.forEach(function (p) { xs.push(p[0]); ys.push(p[1]); }); });
     var xl = Math.min.apply(null, xs), xh = Math.max.apply(null, xs), yl = s.ylo != null ? s.ylo : Math.min.apply(null, ys), yh = s.yhi != null ? s.yhi : Math.max.apply(null, ys);
+    if (yl === yh) { yl -= 1; yh += 1; }
     var yt = nice(yl, yh, 4); yl = Math.min(yl, yt[0]); yh = Math.max(yh, yt[yt.length - 1]);
     var fx = s.logx ? function (v) { return Math.log(v); } : function (v) { return v; };
     var X = function (v) { return a0 + (fx(v) - fx(xl)) / (fx(xh) - fx(xl) || 1) * (a1 - a0); }, Y = function (v) { return b0 - (v - yl) / (yh - yl) * (b0 - b1); };
@@ -367,12 +371,12 @@
 
 
   /* ---------- Labubu's TA, drawn the way he reads a chart ---------- */
-  function ema(a, n) { var k = 2 / (n + 1), o = [], p = null; for (var i = 0; i < a.length; i++) { p = p == null ? a[i] : a[i] * k + p * (1 - k); o.push(p); } return o; }
+  function ema(a, n) { var k = 2 / (n + 1), o = [], p = null; for (var i = 0; i < a.length; i++) { p = p == null ? a[i] : p + (a[i] - p) * k; o.push(p); } return o; }
   function sma(a, n) { var o = [], t = 0; for (var i = 0; i < a.length; i++) { t += a[i]; if (i >= n) t -= a[i - n]; o.push(i >= n - 1 ? t / n : null); } return o; }
   function wkey(d) { var t = new Date(d + 'T12:00:00Z'), day = (t.getUTCDay() + 6) % 7; t.setUTCDate(t.getUTCDate() - day); return t.toISOString().slice(0, 10); }
   function ema8w(dates, c) { // weekly 8 EMA, the current week updating with each day, as it shows on his daily chart
     var k = 2 / 9, base = null, wk = null, last = null, o = [];
-    for (var i = 0; i < c.length; i++) { var w = wkey(dates[i]); if (w !== wk) { if (last != null) base = base == null ? last : last; wk = w; } var v = base == null ? c[i] : c[i] * k + base * (1 - k); o.push(v); last = v; }
+    for (var i = 0; i < c.length; i++) { var w = wkey(dates[i]); if (w !== wk) { if (last != null) base = last; wk = w; } var v = base == null ? c[i] : base + (c[i] - base) * k; o.push(v); last = v; }
     return o;
   }
   function prevRange(dates, H, L, keyf) { // high and low of the previous completed period
@@ -383,7 +387,19 @@
   // The full read of a daily chart, Labubu's way. Claude reads this in the background (QD.observe, or `node read.js`);
   // the picture the reader sees draws only the few pieces that carry the point.
   function analyze(B, year) {
-    var n = B.length, D = B.map(function (r) { return dateOf(r[0], year); });
+    if (!Array.isArray(B) || !B.length) throw new Error('Expected at least one daily bar');
+    var n = B.length, D = [];
+    B.forEach(function (r, i) {
+      var prefix = 'bar ' + (i + 1) + ': ';
+      if (!Array.isArray(r) || r.length < 5 || typeof r[0] !== 'string') throw new Error(prefix + 'expected [date, open, high, low, close, volume?]');
+      var date = dateOf(r[0], year), t = Date.parse(date + 'T00:00:00Z');
+      if (!Number.isFinite(t) || new Date(t).toISOString().slice(0, 10) !== date) throw new Error(prefix + 'invalid date');
+      if (i && date <= D[i - 1]) throw new Error(prefix + 'dates must increase; use YYYY-MM-DD across years');
+      if (!r.slice(1, 5).every(function (v) { return Number.isFinite(v) && v > 0; }) ||
+          r[2] < Math.max(r[1], r[4]) || r[3] > Math.min(r[1], r[4])) throw new Error(prefix + 'invalid OHLC prices');
+      if (r[5] != null && (!Number.isFinite(r[5]) || r[5] < 0)) throw new Error(prefix + 'invalid volume');
+      D.push(date);
+    });
     var O = B.map(function (r) { return r[1]; }), H = B.map(function (r) { return r[2]; }), L = B.map(function (r) { return r[3]; }), Cl = B.map(function (r) { return r[4]; }), V = B.map(function (r) { return r[5] || 0; });
     var A = { n: n, D: D, O: O, H: H, L: L, C: Cl, V: V, last: n - 1, px: Cl[n - 1] };
     A.ema = { 5: ema(Cl, 5), 10: ema(Cl, 10), 21: ema(Cl, 21), 50: ema(Cl, 50), '8W': ema8w(D, Cl) };
@@ -399,7 +415,7 @@
     A.gapsAbove = fv.filter(function (z) { return z.lo >= px; }).sort(function (a, b) { return a.lo - b.lo; }).slice(0, 2);
     var sw = [], P = 3;
     for (var i = P; i < n - P; i++) {
-      var hh = true, ll = true; for (var j = i - P; j <= i + P; j++) { if (H[j] > H[i]) hh = false; if (L[j] < L[i]) ll = false; }
+      var hh = true, ll = true; for (var j = i - P; j <= i + P; j++) { if (H[j] > H[i] || (j > i && H[j] === H[i])) hh = false; if (L[j] < L[i] || (j > i && L[j] === L[i])) ll = false; }
       if (hh) sw.push({ i: i, v: H[i], hi: true }); if (ll) sw.push({ i: i, v: L[i], hi: false });
     }
     var lH = null, lL = null; sw.forEach(function (p) { if (p.hi) { p.t = lH == null ? '' : p.v > lH.v ? 'HH' : 'LH'; lH = p; } else { p.t = lL == null ? '' : p.v > lL.v ? 'HL' : 'LL'; lL = p; } });
@@ -407,12 +423,12 @@
     if (lH && px > lH.v) A.brk = { up: true, t: lH.t === 'LH' ? 'CHoCH' : 'BOS', v: lH.v };
     else if (lL && px < lL.v) A.brk = { up: false, t: lL.t === 'HL' ? 'CHoCH' : 'BOS', v: lL.v };
     var pw = prevRange(D, H, L, wkey), pm = prevRange(D, H, L, function (d) { return d.slice(0, 7); });
-    A.levels = { PDH: H[last - 1], PDL: L[last - 1] }; if (pw) { A.levels.PWH = pw[0]; A.levels.PWL = pw[1]; } if (pm) { A.levels.PMH = pm[0]; A.levels.PML = pm[1]; }
+    A.levels = last ? { PDH: H[last - 1], PDL: L[last - 1] } : {}; if (pw) { A.levels.PWH = pw[0]; A.levels.PWL = pw[1]; } if (pm) { A.levels.PMH = pm[0]; A.levels.PML = pm[1]; }
     var w0 = Math.max(0, n - 60), vlo = Math.min.apply(null, L.slice(w0)), vhi = Math.max.apply(null, H.slice(w0)), NB = 32, bins = new Array(NB).fill(0), bw = (vhi - vlo) / NB || 1;
-    for (var i = w0; i <= last; i++) { var a = Math.floor((L[i] - vlo) / bw), b = Math.min(NB - 1, Math.floor((H[i] - vlo) / bw)), m = b - a + 1; for (var q = a; q <= b; q++) bins[q] += V[i] / m; }
-    var mx = 0; bins.forEach(function (v, q) { if (v > bins[mx]) mx = q; }); A.volNode = vlo + (mx + 0.5) * bw;
-    var av = sma(V, 20), up = 0, dn = 0; for (var i = Math.max(1, n - 20); i < n; i++) { if (Cl[i] >= Cl[i - 1]) up += V[i]; else dn += V[i]; }
-    A.udVol = dn ? up / dn : null; A.from5 = (px / A.ema[5][last] - 1) * 100;
+    for (var i = w0; i <= last; i++) { var a = Math.min(NB - 1, Math.floor((L[i] - vlo) / bw)), b = Math.min(NB - 1, Math.floor((H[i] - vlo) / bw)), m = b - a + 1; for (var q = a; q <= b; q++) bins[q] += V[i] / m; }
+    var mx = 0; bins.forEach(function (v, q) { if (v > bins[mx]) mx = q; }); A.volNode = bins[mx] ? (vhi === vlo ? vlo : vlo + (mx + 0.5) * bw) : null;
+    var av = sma(V, 20), up = 0, dn = 0; for (var i = Math.max(1, n - 20); i < n; i++) { if (Cl[i] > Cl[i - 1]) up += V[i]; else if (Cl[i] < Cl[i - 1]) dn += V[i]; }
+    A.udVol = n >= 21 && dn ? up / dn : null; A.from5 = (px / A.ema[5][last] - 1) * 100;
     A.bigVol = null; for (var i = Math.max(1, n - 20); i <= last; i++) if (av[i - 1] && V[i] > av[i - 1] * 1.8 && (!A.bigVol || V[i] / av[i - 1] > A.bigVol.x)) A.bigVol = { i: i, x: V[i] / av[i - 1] };
     // what the last few closes did at each line: test and fail, reclaim, lose
     A.events = [];
@@ -431,21 +447,22 @@
     var rl = Math.min.apply(null, L.slice(n - 3)), rh = Math.max.apply(null, H.slice(n - 3)), il = L.lastIndexOf(rl), ih = H.lastIndexOf(rh);
     if (lL && il > lL.i + 2 && rl < lL.v) A.newLow = { i: il, v: rl }; if (lH && ih > lH.i + 2 && rh > lH.v) A.newHigh = { i: ih, v: rh };
     var lows20 = Math.min.apply(null, L.slice(Math.max(0, n - 21), last)), highs20 = Math.max.apply(null, H.slice(Math.max(0, n - 21), last));
-    if (L[last] < lows20 && Cl[last] > lows20) A.events.push({ i: last, k: '20D low', t: 'swept and closed back above' });
-    if (H[last] > highs20 && Cl[last] < highs20) A.events.push({ i: last, k: '20D high', t: 'swept and closed back below' });
+    if (n >= 21 && L[last] < lows20 && Cl[last] > lows20) A.events.push({ i: last, k: '20D low', t: 'swept and closed back above' });
+    if (n >= 21 && H[last] > highs20 && Cl[last] < highs20) A.events.push({ i: last, k: '20D high', t: 'swept and closed back below' });
     return A;
   }
   function observe(A, name) { // plain-text read for Claude, not for the picture
     var f = function (v) { return v == null ? '-' : v.toFixed(v < 100 ? 2 : 1); }, d = function (i) { return A.D[i].slice(5).replace('-', '/'); }, last = A.last, px = A.px, out = [];
     out.push((name || '') + ' ' + d(last) + ' close ' + f(px));
-    var e = A.ema, side = function (k) { var v = e[k][last], sl = e[k][last] - e[k][Math.max(0, last - 5)]; return k + ' ' + f(v) + (px > v ? ' (above' : ' (below') + ', ' + (sl > 0 ? 'rising' : 'falling') + ')'; };
+    var e = A.ema, side = function (k) { var v = e[k][last], sl = e[k][last] - e[k][Math.max(0, last - 5)]; return k + ' ' + f(v) + (px === v ? ' (at' : px > v ? ' (above' : ' (below') + ', ' + (sl === 0 ? 'flat' : sl > 0 ? 'rising' : 'falling') + ')'; };
     out.push('EMA ' + ['5', '10', '21', '50', '8W'].map(side).join(' · '));
-    var ord = ['5', '10', '21', '50'].map(function (k) { return e[k][last]; }), bull = ord.every(function (v, i) { return i === 0 || ord[i - 1] >= v; }), bear = ord.every(function (v, i) { return i === 0 || ord[i - 1] <= v; });
-    out.push('Stack ' + (bull ? 'bullish 5>10>21>50' : bear ? 'bearish 5<10<21<50' : 'mixed') + ' · from 5D ' + (A.from5 >= 0 ? '+' : '') + A.from5.toFixed(1) + '%');
-    out.push('Structure ' + A.swings.filter(function (p) { return p.t; }).slice(-5).map(function (p) { return p.t + ' ' + f(p.v) + ' ' + d(p.i); }).join(' · ') + (A.brk ? ' · now ' + A.brk.t + (A.brk.up ? ' up' : ' down') + ' through ' + f(A.brk.v) : ''));
+    var ord = ['5', '10', '21', '50'].map(function (k) { return e[k][last]; }), bull = ord.every(function (v, i) { return i === 0 || ord[i - 1] > v; }), bear = ord.every(function (v, i) { return i === 0 || ord[i - 1] < v; });
+    out.push('Stack ' + (ord.every(function (v) { return v === ord[0]; }) ? 'flat' : bull ? 'bullish 5>10>21>50' : bear ? 'bearish 5<10<21<50' : 'mixed') + ' · from 5D ' + (A.from5 >= 0 ? '+' : '') + A.from5.toFixed(1) + '%');
+    var structure = A.swings.filter(function (p) { return p.t; }).slice(-5).map(function (p) { return p.t + ' ' + f(p.v) + ' ' + d(p.i); }).join(' · ') + (A.brk ? ' · now ' + A.brk.t + (A.brk.up ? ' up' : ' down') + ' through ' + f(A.brk.v) : '');
+    out.push('Structure ' + (structure || 'none'));
     out.push('Gaps above ' + (A.gapsAbove.map(function (z) { return f(z.lo) + '-' + f(z.hi) + ' (' + d(z.i) + ')'; }).join(', ') || 'none') + ' · below ' + (A.gapsBelow.map(function (z) { return f(z.lo) + '-' + f(z.hi) + ' (' + d(z.i) + ')'; }).join(', ') || 'none'));
-    out.push('Levels ' + Object.keys(A.levels).map(function (k) { return k + ' ' + f(A.levels[k]); }).join(' · '));
-    out.push('Volume node ' + f(A.volNode) + ' · U/D 20d ' + (A.udVol ? A.udVol.toFixed(2) : '-') + (A.bigVol ? ' · biggest day ' + d(A.bigVol.i) + ' ' + A.bigVol.x.toFixed(1) + 'x avg' : ''));
+    if (last) out.push('Levels ' + Object.keys(A.levels).map(function (k) { return k + ' ' + f(A.levels[k]); }).join(' · '));
+    out.push('Volume node ' + f(A.volNode) + ' · U/D 20d ' + (A.udVol != null ? A.udVol.toFixed(2) : '-') + (A.bigVol ? ' · biggest day ' + d(A.bigVol.i) + ' ' + A.bigVol.x.toFixed(1) + 'x avg' : ''));
     if (A.newLow) out.push('Fresh low ' + f(A.newLow.v) + ' ' + d(A.newLow.i) + ' (under the last swing low, not yet confirmed)'); if (A.newHigh) out.push('Fresh high ' + f(A.newHigh.v) + ' ' + d(A.newHigh.i) + ' (over the last swing high, not yet confirmed)');
     if (A.events.length) out.push('Recent ' + A.events.map(function (x) { return d(x.i) + ' ' + x.k + ' ' + x.t; }).join(' · '));
     return out.join('\n');
@@ -466,7 +483,7 @@
     emas.forEach(function (e) { for (var i = i0; i <= last; i++) pr.push(A.ema[e][i]); });
     (s.lines || []).forEach(function (l) { pr.push(l.p); }); lvl.forEach(function (x) { if (A.levels[x] != null) pr.push(A.levels[x]); });
     gaps.concat(zones).forEach(function (z) { pr.push(z.lo, z.hi); });
-    var plo = Math.min.apply(null, pr), phi = Math.max.apply(null, pr), pad = (phi - plo) * 0.06; plo -= pad; phi += pad;
+    var plo = Math.min.apply(null, pr), phi = Math.max.apply(null, pr), pad = (phi - plo) * 0.06 || plo * 0.01; plo -= pad; phi += pad;
     var X = function (i) { return x0 + (i - i0 + 0.5) / show * (x1 - x0); }, Y = function (v) { var t = (v - plo) / (phi - plo); return inv ? y0 + t * (y1 - y0) : y1 - t * (y1 - y0); };
     var cw = Math.max(1.5, (x1 - x0) / show * 0.62), clip = function (v) { return Math.max(y0, Math.min(y1, v)); };
     var ticks = nice(plo, phi, 4); ticks.forEach(function (v) { E(sv, 'line', { x1: x0, x2: x1, y1: Y(v), y2: Y(v), stroke: C.grid }); });
@@ -510,7 +527,7 @@
     for (var i = i0; i <= last; i++) { var h = V[i] / vm * (vy1 - vy0); E(sv, 'rect', { x: X(i) - cw / 2, y: vy1 - h, width: cw, height: h, fill: Cl[i] >= O[i] ? C.olive : C.clay, opacity: 0.35 }); }
     var step = Math.max(1, Math.round(show / 5)); for (var i = last; i >= i0; i -= step) T(sv, X(i), HH - 4, D[i].slice(5).replace('-', '/'), { s: 9.5, a: 'middle' });
     var foot = s.foot || '';
-    if (full || s.reads) { var st = inv ? -A.from5 : A.from5; foot += (foot ? ' · ' : '') + (st >= 0 ? '+' : '−') + Math.abs(st).toFixed(1) + '% from 5D' + (A.udVol ? ' · U/D vol ' + A.udVol.toFixed(2) : '') + (inv ? ' · as flipped' : ''); }
+    if (full || s.reads) { var st = inv ? -A.from5 : A.from5; foot += (foot ? ' · ' : '') + (st >= 0 ? '+' : '−') + Math.abs(st).toFixed(1) + '% from 5D' + (A.udVol != null ? ' · U/D vol ' + A.udVol.toFixed(2) : '') + (inv ? ' · as flipped' : ''); }
     k.foot(foot);
   };
   R.ta.analyze = analyze; R.ta.observe = observe;
@@ -518,10 +535,13 @@
   // Relative strength against a benchmark. dates: ["MM-DD"], bench: {n, c:[...]}, series: [{n, c:[...], cl}], year
   R.rs = function (k, s) {
     var n = s.dates.length, b = s.bench.c, H = s.H || 250, sv = svg(k.body, 350, H, s.title), x0 = 6, x1 = 262, y0 = 12, y1 = H - 26;
+    if (!n || [b].concat(s.series.map(function (sr) { return sr.c; })).some(function (prices) {
+      return prices.length !== n || prices.some(function (v) { return !Number.isFinite(v) || v <= 0; });
+    })) throw new Error('Relative strength requires a positive price for every date and series.');
     var lines = s.series.map(function (sr, j) { return { n: sr.n, c: sr.cl || PAL[j % PAL.length], v: sr.c.map(function (v, i) { return ((v / sr.c[0]) / (b[i] / b[0]) - 1) * 100; }) }; });
     var all = [0]; lines.forEach(function (l) { all = all.concat(l.v); });
     var lo = Math.min.apply(null, all), hi = Math.max.apply(null, all), pad = (hi - lo) * 0.08 || 1; lo -= pad; hi += pad;
-    var X = function (i) { return x0 + i / (n - 1) * (x1 - x0); }, Y = function (v) { return y1 - (v - lo) / (hi - lo) * (y1 - y0); };
+    var X = function (i) { return x0 + i / Math.max(1, n - 1) * (x1 - x0); }, Y = function (v) { return y1 - (v - lo) / (hi - lo) * (y1 - y0); };
     nice(lo, hi, 4).forEach(function (v) { E(sv, 'line', { x1: x0, x2: x1, y1: Y(v), y2: Y(v), stroke: v === 0 ? C.m2 : C.grid, 'stroke-dasharray': v === 0 ? '4 3' : '' }); T(sv, x0 + 2, Y(v) - 3, v === 0 ? '= ' + s.bench.n : pct(v, 0), { s: 9.5, c: C.m2 }); });
     var P = new Placer(350, H);
     lines.sort(function (a, c) { return c.v[n - 1] - a.v[n - 1]; }).forEach(function (l) {
@@ -549,6 +569,6 @@
     if (need) lwc().then(go, function () { go(null); }); else go(null);
   }
 
-  g.QD = { draw: draw, C: C, types: Object.keys(R), version: '1.2.0', analyze: analyze, observe: observe };
+  g.QD = { draw: draw, C: C, types: Object.keys(R), version: '2.0.0', analyze: analyze, observe: observe };
   if (typeof module !== 'undefined' && module.exports) module.exports = g.QD;
 })(typeof window !== 'undefined' ? window : globalThis);
